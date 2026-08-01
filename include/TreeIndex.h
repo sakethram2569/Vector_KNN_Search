@@ -39,6 +39,7 @@ class TreeIndex {
 protected:
     static VectorDataset dataset;
     static int leafCapacity;
+    mutable long long lastVisitedCount = 0;   // points distance-compared in the most recent Search()
 
     TreeNode* root = nullptr;
 
@@ -60,6 +61,7 @@ public:
     static int GetDatasetSize();
     static int GetDatasetDimension();
     static void SetLeafCapacity(int capacity);
+    long long GetLastVisitedCount() const { return lastVisitedCount; }
 };
 
 class KDTreeIndex : public TreeIndex {

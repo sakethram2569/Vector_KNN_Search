@@ -2,7 +2,7 @@ CXX := g++
 CXXFLAGS := -std=c++17 -Wall -Wextra -Iinclude
 BUILD_DIR := build
 
-.PHONY: all test run-demo clean
+.PHONY: all test run-demo run-benchmark clean
 
 all: test
 
@@ -38,6 +38,12 @@ apps/fashion_mnist_demo: $(BUILD_DIR)/DataVector.o $(BUILD_DIR)/VectorDataset.o 
 
 run-demo: apps/fashion_mnist_demo
 	./$(BUILD_DIR)/fashion_mnist_demo
+
+apps/benchmark: $(BUILD_DIR)/DataVector.o $(BUILD_DIR)/VectorDataset.o $(BUILD_DIR)/BruteForceKNN.o $(BUILD_DIR)/TreeIndex.o apps/benchmark.cpp
+	$(CXX) $(CXXFLAGS) $(BUILD_DIR)/DataVector.o $(BUILD_DIR)/VectorDataset.o $(BUILD_DIR)/BruteForceKNN.o $(BUILD_DIR)/TreeIndex.o apps/benchmark.cpp -o $(BUILD_DIR)/benchmark
+
+run-benchmark: apps/benchmark
+	./$(BUILD_DIR)/benchmark
 
 clean:
 	rm -rf $(BUILD_DIR)

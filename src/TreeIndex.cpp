@@ -53,6 +53,7 @@ void TreeIndex::offerCandidate(std::vector<std::pair<double,int>>& best, int k,
 void TreeIndex::searchLeafLinear(const DataVector& query, int k, TreeNode* node,
                                   std::vector<std::pair<double,int>>& best) const {
     for (int idx : node->indices) {
+        ++lastVisitedCount;
         const DataVector& candidate = dataset.getVector(idx);
         if (candidate == query) continue;
         double dist = query.distanceTo(candidate);
@@ -142,6 +143,7 @@ std::vector<std::pair<double,int>> KDTreeIndex::Search(const DataVector& query, 
     if (k <= 0 || k > GetDatasetSize())
         throw std::invalid_argument("KDTreeIndex::Search : invalid k");
 
+    lastVisitedCount = 0;
     std::vector<std::pair<double,int>> best;
     searchRecursive(root, query, 0, k, best);
     std::sort_heap(best.begin(), best.end());   // ascending by distance
@@ -320,6 +322,7 @@ std::vector<std::pair<double,int>> RPTreeIndex::Search(const DataVector& query, 
     if (k <= 0 || k > GetDatasetSize())
         throw std::invalid_argument("RPTreeIndex::Search : invalid k");
 
+    lastVisitedCount = 0;
     std::vector<std::pair<double,int>> best;
     searchRecursive(root, query, k, best);
     std::sort_heap(best.begin(), best.end());
