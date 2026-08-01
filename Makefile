@@ -15,11 +15,16 @@ $(BUILD_DIR)/DataVector.o: src/DataVector.cpp include/DataVector.h | $(BUILD_DIR
 $(BUILD_DIR)/VectorDataset.o: src/VectorDataset.cpp include/VectorDataset.h include/DataVector.h | $(BUILD_DIR)
 	$(CXX) $(CXXFLAGS) -c src/VectorDataset.cpp -o $(BUILD_DIR)/VectorDataset.o
 
-test: $(BUILD_DIR)/DataVector.o $(BUILD_DIR)/VectorDataset.o tests/test_datavector.cpp tests/test_vectordataset.cpp
+$(BUILD_DIR)/BruteForceKNN.o: src/BruteForceKNN.cpp include/BruteForceKNN.h include/VectorDataset.h include/DataVector.h | $(BUILD_DIR)
+	$(CXX) $(CXXFLAGS) -c src/BruteForceKNN.cpp -o $(BUILD_DIR)/BruteForceKNN.o
+
+test: $(BUILD_DIR)/DataVector.o $(BUILD_DIR)/VectorDataset.o $(BUILD_DIR)/BruteForceKNN.o tests/test_datavector.cpp tests/test_vectordataset.cpp tests/test_bruteforceknn.cpp
 	$(CXX) $(CXXFLAGS) $(BUILD_DIR)/DataVector.o tests/test_datavector.cpp -o $(BUILD_DIR)/test_datavector
 	./$(BUILD_DIR)/test_datavector
 	$(CXX) $(CXXFLAGS) $(BUILD_DIR)/DataVector.o $(BUILD_DIR)/VectorDataset.o tests/test_vectordataset.cpp -o $(BUILD_DIR)/test_vectordataset
 	./$(BUILD_DIR)/test_vectordataset
+	$(CXX) $(CXXFLAGS) $(BUILD_DIR)/DataVector.o $(BUILD_DIR)/VectorDataset.o $(BUILD_DIR)/BruteForceKNN.o tests/test_bruteforceknn.cpp -o $(BUILD_DIR)/test_bruteforceknn
+	./$(BUILD_DIR)/test_bruteforceknn
 
 clean:
 	rm -rf $(BUILD_DIR)
