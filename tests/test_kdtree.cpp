@@ -9,13 +9,13 @@
 #include <set>
 #include <stdexcept>
 
-bool sameNeighbourSet(const std::vector<std::pair<double,int>>& a,
-                       const std::vector<std::pair<double,int>>& b) {
-    if (a.size() != b.size()) return false;
-    std::set<int> idxA, idxB;
-    for (auto& p : a) idxA.insert(p.second);
-    for (auto& p : b) idxB.insert(p.second);
-    return idxA == idxB;
+bool matchesGroundTruthDistances(const std::vector<std::pair<double,int>>& kdResult,
+                                  const std::vector<std::pair<double,int>>& bruteResult) {
+    if (kdResult.size() != bruteResult.size()) return false;
+    for (size_t i = 0; i < kdResult.size(); ++i) {
+        if (std::fabs(kdResult[i].first - bruteResult[i].first) > 1e-9) return false;
+    }
+    return true;
 }
 
 int main() {
@@ -53,7 +53,7 @@ int main() {
         auto kdResult = kdtree.Search(query, 3);
         auto bruteResult = BruteForceKNN::search(ds, query, 3);
 
-        assert(sameNeighbourSet(kdResult, bruteResult));
+        assert(matchesGroundTruthDistances(kdResult, bruteResult));
     }
     std::cout << "[PASS] KD-tree search matches brute-force ground truth for 5 test queries (k=3)\n";
 
