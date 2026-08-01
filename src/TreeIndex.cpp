@@ -2,6 +2,7 @@
 #include <algorithm>
 #include <cmath>
 #include <stdexcept>
+#include <random>
 
 VectorDataset TreeIndex::dataset = VectorDataset(0);
 int TreeIndex::leafCapacity = 50;
@@ -184,5 +185,182 @@ int KDTreeIndex::computeDepthHelper(TreeNode* node) {
 }
 
 int KDTreeIndex::GetTreeDepth() const {
+    return computeDepthHelper(root);
+}
+
+// ---------- RPTreeIndex ----------
+
+std::mt19937 RPTreeIndex::rng(std::random_device{}());
+
+std::vector<double> RPTreeIndex::randomUnitVector(int dimension) {
+    std::normal_distribution<double> gauss(0.0, 1.0);
+    std::vector<double> v(dimension);
+    double normSq = 0.0;
+    for (int i = 0; i < dimension; ++i) {
+        v[i] = gauss(rng);
+        normSq += v[i] * v[i];
+    }
+    double norm = std::sqrt(normSq);
+    if (norm < 1e-12) { v[0] = 1.0; norm = 1.0; }   // astronomically unlikely all-zero draw
+    for (int i = 0; i < dimension; ++i) v[i] /= norm;
+    return v;
+}
+
+double RPTreeIndex::project(const DataVector& v, const std::vector<double>& direction) {
+    double sum = 0.0;
+    const auto& vals = v.getValues();
+    for (size_t i = 0; i < direction.size(); ++i) sum += vals[i] * direction[i];
+    return sum;
+}
+
+// 2-approximate diameter via the farthest-point heuristic: pick any point,
+// find the point farthest from it (a), then the point farthest from a (b).
+// dist(a,b) is within a factor of 2 of the true diameter, at O(n) cost
+// instead of O(n^2) exact pairwise comparison - what makes this usable at
+// the root of a 60K-point tree.
+double RPTreeIndex::estimateDiameter(const std::vector<int>& indices) {
+    if (indices.size() <= 1) return 0.0;
+    int anchor = indices[0];
+    int a = anchor;
+    double best = -1.0;
+    for (int idx : indices) {
+        double d = dataset.getVector(anchor).distanceTo(dataset.getVector(idx));
+        if (d > best) { best = d; a = idx; }
+    }
+    int b = a;
+    best = -1.0;
+    for (int idx : indices) {
+        double d = dataset.getVector(a).distanceTo(dataset.getVector(idx));
+        if (d > best) { best = d; b = idx; }
+    }
+    return dataset.getVector(a).distanceTo(dataset.getVector(b));
+}
+
+RPTreeIndex::RPTreeIndex() { BuildIndex(); }
+RPTreeIndex::~RPTreeIndex() {}
+
+RPTreeIndex& RPTreeIndex::GetInstance() {
+    static RPTreeIndex instance;
+    return instance;
+}
+
+void RPTreeIndex::BuildIndex() {
+    delete root;
+    std::vector<int> allIndices(GetDatasetSize());
+    for (int i = 0; i < GetDatasetSize(); ++i) allIndices[i] = i;
+    root = buildTree(std::move(allIndices), 0);
+}
+
+TreeNode* RPTreeIndex::buildTree(std::vector<int> indices, int depth) {
+    TreeNode* node = new TreeNode();
+
+    if (static_cast<int>(indices.size()) <= leafCapacity) {
+        node->isLeaf = true;
+        node->indices = std::move(indices);
+        return node;
+    }
+
+    int dimension = GetDatasetDimension();
+    std::vector<double> direction = randomUnitVector(dimension);
+
+    std::vector<double> projections;
+    projections.reserve(indices.size());
+    for (int idx : indices)
+        projections.push_back(project(dataset.getVector(idx), direction));
+
+    std::vector<double> sortedProj = projections;
+    std::sort(sortedProj.begin(), sortedProj.end());
+    double median = sortedProj[sortedProj.size() / 2];
+
+    double diameter = estimateDiameter(indices);
+    std::uniform_real_distribution<double> unif(-1.0, 1.0);
+    double delta = 0.06 * diameter / std::sqrt(static_cast<double>(dimension)) * unif(rng);
+    double threshold = median + delta;
+
+    std::vector<int> leftIdx, rightIdx;
+    for (size_t i = 0; i < indices.size(); ++i) {
+        if (projections[i] <= threshold) leftIdx.push_back(indices[i]);
+        else rightIdx.push_back(indices[i]);
+    }
+
+    // Safety valve: same reasoning as the KD-tree's - if the perturbed
+    // median still fails to separate the points, stop as a leaf instead
+    // of recursing forever on an unchanged set.
+    if (leftIdx.empty() || rightIdx.empty()) {
+        node->isLeaf = true;
+        node->indices = std::move(indices);
+        return node;
+    }
+
+    node->isLeaf = false;
+    node->splitVector = direction;
+    node->splitValue = threshold;
+    node->left  = buildTree(std::move(leftIdx), depth + 1);
+    node->right = buildTree(std::move(rightIdx), depth + 1);
+    return node;
+}
+
+void RPTreeIndex::AddData(const DataVector& v) {
+    dataset.addVector(v);
+    BuildIndex();
+}
+
+void RPTreeIndex::RemoveData(const DataVector& v) {
+    auto& raw = dataset.getData();
+    for (size_t i = 0; i < raw.size(); ++i) {
+        if (raw[i] == v) {
+            raw.erase(raw.begin() + i);
+            break;
+        }
+    }
+    BuildIndex();
+}
+
+std::vector<std::pair<double,int>> RPTreeIndex::Search(const DataVector& query, int k) const {
+    if (k <= 0 || k > GetDatasetSize())
+        throw std::invalid_argument("RPTreeIndex::Search : invalid k");
+
+    std::vector<std::pair<double,int>> best;
+    searchRecursive(root, query, k, best);
+    std::sort_heap(best.begin(), best.end());
+    return best;
+}
+
+bool RPTreeIndex::searchRecursive(TreeNode* node, const DataVector& query, int k,
+                                   std::vector<std::pair<double,int>>& best) const {
+    if (node->isLeaf) {
+        searchLeafLinear(query, k, node, best);
+        return false;
+    }
+
+    double queryProj = project(query, node->splitVector);
+
+    TreeNode* nearChild = (queryProj <= node->splitValue) ? node->left : node->right;
+    TreeNode* farChild  = (queryProj <= node->splitValue) ? node->right : node->left;
+
+    searchRecursive(nearChild, query, k, best);
+
+    // splitVector is a unit vector, so |queryProj - splitValue| is exactly
+    // the perpendicular distance from the query to the splitting hyperplane
+    // - same lower-bound pruning argument as the KD-tree, generalised from
+    // an axis to an arbitrary direction.
+    double distToBoundary = std::fabs(queryProj - node->splitValue);
+    bool needFarSide = (static_cast<int>(best.size()) < k) ||
+                        (distToBoundary < best.front().first);
+
+    if (needFarSide) {
+        searchRecursive(farChild, query, k, best);
+    }
+
+    return false;
+}
+
+int RPTreeIndex::computeDepthHelper(TreeNode* node) {
+    if (node == nullptr) return 0;
+    if (node->isLeaf) return 1;
+    return 1 + std::max(computeDepthHelper(node->left), computeDepthHelper(node->right));
+}
+
+int RPTreeIndex::GetTreeDepth() const {
     return computeDepthHelper(root);
 }

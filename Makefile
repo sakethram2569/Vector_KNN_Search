@@ -30,6 +30,8 @@ test: $(BUILD_DIR)/DataVector.o $(BUILD_DIR)/VectorDataset.o $(BUILD_DIR)/BruteF
 	./$(BUILD_DIR)/test_bruteforceknn
 	$(CXX) $(CXXFLAGS) $(BUILD_DIR)/DataVector.o $(BUILD_DIR)/VectorDataset.o $(BUILD_DIR)/BruteForceKNN.o $(BUILD_DIR)/TreeIndex.o tests/test_kdtree.cpp -o $(BUILD_DIR)/test_kdtree
 	./$(BUILD_DIR)/test_kdtree
+	$(CXX) $(CXXFLAGS) $(BUILD_DIR)/DataVector.o $(BUILD_DIR)/VectorDataset.o $(BUILD_DIR)/BruteForceKNN.o $(BUILD_DIR)/TreeIndex.o tests/test_rptree.cpp -o $(BUILD_DIR)/test_rptree
+	./$(BUILD_DIR)/test_rptree
 
 apps/fashion_mnist_demo: $(BUILD_DIR)/DataVector.o $(BUILD_DIR)/VectorDataset.o $(BUILD_DIR)/BruteForceKNN.o apps/fashion_mnist_demo.cpp
 	$(CXX) $(CXXFLAGS) $(BUILD_DIR)/DataVector.o $(BUILD_DIR)/VectorDataset.o $(BUILD_DIR)/BruteForceKNN.o apps/fashion_mnist_demo.cpp -o $(BUILD_DIR)/fashion_mnist_demo

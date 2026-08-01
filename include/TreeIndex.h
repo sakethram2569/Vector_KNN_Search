@@ -5,6 +5,7 @@
 #include "DataVector.h"
 #include <vector>
 #include <utility>
+#include <random>
 
 // One node of a binary space-partitioning tree used by tree-based ANN
 // indices (KD-tree now, RP-tree in the next step). Leaf nodes store the
@@ -16,6 +17,9 @@ struct TreeNode {
     TreeNode* right = nullptr;
     bool isLeaf = true;
     double splitValue = 0.0;
+    std::vector<double> splitVector;   // empty for KD-tree nodes (axis-aligned);
+                                        // populated for RP-tree nodes (projection direction)
+
 
     TreeNode() = default;
     ~TreeNode();   // recursively deletes left/right
@@ -75,6 +79,31 @@ public:
     void RemoveData(const DataVector& v);
     std::vector<std::pair<double,int>> Search(const DataVector& query, int k) const;
     int GetTreeDepth() const;   // diagnostic: useful here and in benchmarking later
+};
+
+class RPTreeIndex : public TreeIndex {
+private:
+    static std::mt19937 rng;
+
+    RPTreeIndex();
+    TreeNode* buildTree(std::vector<int> indices, int depth);
+    bool searchRecursive(TreeNode* node, const DataVector& query, int k,
+                          std::vector<std::pair<double,int>>& best) const;
+    static int computeDepthHelper(TreeNode* node);
+
+    static std::vector<double> randomUnitVector(int dimension);
+    static double project(const DataVector& v, const std::vector<double>& direction);
+    static double estimateDiameter(const std::vector<int>& indices);
+
+public:
+    static RPTreeIndex& GetInstance();
+    ~RPTreeIndex() override;
+
+    void BuildIndex();
+    void AddData(const DataVector& v);
+    void RemoveData(const DataVector& v);
+    std::vector<std::pair<double,int>> Search(const DataVector& query, int k) const;
+    int GetTreeDepth() const;
 };
 
 #endif // TREEINDEX_H
