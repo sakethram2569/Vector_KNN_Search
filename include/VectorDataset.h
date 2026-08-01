@@ -27,7 +27,9 @@ public:
     // Reads a CSV file: one row per vector, comma-separated doubles.
     // normalize: if true, divides every value by maxValue (e.g. 255.0 for pixel data)
     // Returns the number of rows successfully read.
-    int readDataset(const std::string& filename, double normalize = 1.0);
+    // skipFirstColumn: if true, ignores column 0 of each row (e.g. a label/ID
+    // column that isn't part of the actual vector).
+    int readDataset(const std::string& filename, double normalize = 1.0, bool skipFirstColumn = false);
 
     void print(int maxRows = -1) const;   // maxRows = -1 means print everything
 };

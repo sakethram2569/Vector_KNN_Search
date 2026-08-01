@@ -65,6 +65,21 @@ int main() {
     assert(dsManual.size() == 1);
     std::cout << "[PASS] addVector works\n";
 
+    // --- skipFirstColumn (e.g. a label column like Fashion-MNIST's CSVs have) ---
+    {
+        std::ofstream out("tests/tmp_test_labeled.csv");
+        out << "9,1.0,2.0,3.0\n";   // "9" is a fake label, should be dropped
+        out << "0,4.0,5.0,6.0\n";
+        out.close();
+    }
+    VectorDataset dsLabeled;
+    int rowsLabeled = dsLabeled.readDataset("tests/tmp_test_labeled.csv", 1.0, true);
+    assert(rowsLabeled == 2);
+    assert(dsLabeled.getDimension() == 3);   // 3, not 4 — label column dropped
+    assert(approxEqual(dsLabeled.getVector(0).getValues()[0], 1.0));
+    std::cout << "[PASS] skipFirstColumn drops label column correctly\n";
+    std::remove("tests/tmp_test_labeled.csv");
+
     // cleanup
     std::remove("tests/tmp_test_data.csv");
     std::remove("tests/tmp_test_bad.csv");

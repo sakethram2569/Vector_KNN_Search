@@ -50,7 +50,7 @@ void VectorDataset::addVector(const DataVector& v) {
     data.push_back(v);
 }
 
-int VectorDataset::readDataset(const std::string& filename, double normalize) {
+int VectorDataset::readDataset(const std::string& filename, double normalize, bool skipFirstColumn) {
     std::ifstream file(filename);
     if (!file.is_open()) {
         std::cerr << "VectorDataset::readDataset : could not open file: " << filename << "\n";
@@ -63,24 +63,32 @@ int VectorDataset::readDataset(const std::string& filename, double normalize) {
     int expectedDim = -1;
 
     while (std::getline(file, line)) {
-        if (line.empty()) continue;   // skip blank lines instead of crashing on them
+        if (line.empty()) continue;
 
         std::stringstream ss(line);
         std::string cell;
         std::vector<double> values;
+        bool firstCell = true;
+        bool rowOk = true;
 
         while (std::getline(ss, cell, ',')) {
+            if (skipFirstColumn && firstCell) {
+                firstCell = false;
+                continue;   // discard the label/ID column
+            }
+            firstCell = false;
+
             try {
                 values.push_back(std::stod(cell) / normalize);
             } catch (const std::exception&) {
                 std::cerr << "VectorDataset::readDataset : bad value '" << cell
                           << "' on row " << rowsRead << ", skipping row\n";
-                values.clear();
+                rowOk = false;
                 break;
             }
         }
 
-        if (values.empty()) continue;   // row was malformed, already warned above
+        if (!rowOk || values.empty()) continue;
 
         if (expectedDim == -1) {
             expectedDim = static_cast<int>(values.size());

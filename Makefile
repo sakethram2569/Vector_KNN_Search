@@ -2,7 +2,7 @@ CXX := g++
 CXXFLAGS := -std=c++17 -Wall -Wextra -Iinclude
 BUILD_DIR := build
 
-.PHONY: all test clean
+.PHONY: all test run-demo clean
 
 all: test
 
@@ -25,6 +25,12 @@ test: $(BUILD_DIR)/DataVector.o $(BUILD_DIR)/VectorDataset.o $(BUILD_DIR)/BruteF
 	./$(BUILD_DIR)/test_vectordataset
 	$(CXX) $(CXXFLAGS) $(BUILD_DIR)/DataVector.o $(BUILD_DIR)/VectorDataset.o $(BUILD_DIR)/BruteForceKNN.o tests/test_bruteforceknn.cpp -o $(BUILD_DIR)/test_bruteforceknn
 	./$(BUILD_DIR)/test_bruteforceknn
+
+apps/fashion_mnist_demo: $(BUILD_DIR)/DataVector.o $(BUILD_DIR)/VectorDataset.o $(BUILD_DIR)/BruteForceKNN.o apps/fashion_mnist_demo.cpp
+	$(CXX) $(CXXFLAGS) $(BUILD_DIR)/DataVector.o $(BUILD_DIR)/VectorDataset.o $(BUILD_DIR)/BruteForceKNN.o apps/fashion_mnist_demo.cpp -o $(BUILD_DIR)/fashion_mnist_demo
+
+run-demo: apps/fashion_mnist_demo
+	./$(BUILD_DIR)/fashion_mnist_demo
 
 clean:
 	rm -rf $(BUILD_DIR)
