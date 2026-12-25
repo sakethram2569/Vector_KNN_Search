@@ -86,6 +86,28 @@ int main() {
     assert(threw);
     std::cout << "[PASS] k > dataset size throws\n";
 
+    // Regression test: the tree must split on a dimension that actually
+    // varies. Here dimension 0 is the same (0) for every point, like the
+    // blank border pixels of an image. Splitting on dimension 0 first
+    // separates nothing and forces a search of every point.
+    VectorDataset line;
+    for (int i = 0; i < 200; ++i) {
+        DataVector v(2);
+        v.assign({0.0, static_cast<double>(i)});
+        line.addVector(v);
+    }
+    TreeIndex::AssignDataset(line);
+    kdtree.BuildIndex();
+
+    DataVector q(2);
+    q.assign({0.0, 100.3});
+    auto lineResult = kdtree.Search(q, 1);
+    assert(matchesGroundTruthDistances(lineResult, BruteForceKNN::search(line, q, 1)));
+    assert(lineResult[0].second == 100);
+    std::cout << "[INFO] visited " << kdtree.GetLastVisitedCount() << " of 200 points\n";
+    assert(kdtree.GetLastVisitedCount() < 20);
+    std::cout << "[PASS] splits on the varying dimension, so search visits only a few points\n";
+
     std::cout << "\nAll KDTreeIndex tests passed.\n";
     return 0;
 }

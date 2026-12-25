@@ -75,7 +75,17 @@ double DataVector::norm() const {
 }
 
 double DataVector::distanceTo(const DataVector& other) const {
-    return (*this - other).norm();
+    // Same result as (*this - other).norm(), but without building a
+    // temporary DataVector (a heap allocation) on every call. This runs
+    // 60,000 times per query, so the allocation dominated the cost.
+    if (getDimension() != other.getDimension())
+        throw std::invalid_argument("DataVector::distanceTo : dimension mismatch");
+    double sum = 0.0;
+    for (int i = 0; i < getDimension(); ++i) {
+        double diff = components[i] - other.components[i];
+        sum += diff * diff;
+    }
+    return std::sqrt(sum);
 }
 
 std::ostream& operator<<(std::ostream& os, const DataVector& dv) {

@@ -1,5 +1,5 @@
 CXX := g++
-CXXFLAGS := -std=c++17 -Wall -Wextra -Iinclude
+CXXFLAGS := -std=c++17 -O2 -Wall -Wextra -Iinclude
 BUILD_DIR := build
 
 .PHONY: all test run-demo run-benchmark clean

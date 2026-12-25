@@ -19,9 +19,12 @@ std::vector<std::pair<double, int>> BruteForceKNN::search(
 
     for (int i = 0; i < dataset.size(); ++i) {
         const DataVector& candidate = dataset.getVector(i);
-        if (candidate == query) continue;   // skip the point itself
-
         double dist = query.distanceTo(candidate);
+
+        // Skip the point itself. Distance 0 means every component is equal,
+        // so this is the same rule as `candidate == query`, without a second
+        // 784-value comparison for every candidate.
+        if (dist == 0.0) continue;
 
         if (static_cast<int>(maxHeap.size()) < k) {
             maxHeap.push({dist, i});

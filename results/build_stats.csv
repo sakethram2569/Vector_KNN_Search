@@ -1,3 +1,3 @@
 method,build_time_ms,tree_depth
-KD-tree,548.455,28
-RP-tree,12380.9,13
+KD-tree,780.262,12
+RP-tree,1484.59,13

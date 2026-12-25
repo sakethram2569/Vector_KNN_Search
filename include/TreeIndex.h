@@ -17,6 +17,7 @@ struct TreeNode {
     TreeNode* right = nullptr;
     bool isLeaf = true;
     double splitValue = 0.0;
+    int splitAxis = -1;                 // KD-tree: which dimension this node splits on
     std::vector<double> splitVector;   // empty for KD-tree nodes (axis-aligned);
                                         // populated for RP-tree nodes (projection direction)
 
@@ -68,6 +69,7 @@ class KDTreeIndex : public TreeIndex {
 private:
     KDTreeIndex();
     TreeNode* buildTree(std::vector<int> indices, int depth);
+    int highestVarianceAxis(const std::vector<int>& indices);
     bool searchRecursive(TreeNode* node, const DataVector& query, int depth, int k,
                           std::vector<std::pair<double,int>>& best) const;
     static int computeDepthHelper(TreeNode* node);

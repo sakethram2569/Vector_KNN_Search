@@ -55,8 +55,8 @@ void TreeIndex::searchLeafLinear(const DataVector& query, int k, TreeNode* node,
     for (int idx : node->indices) {
         ++lastVisitedCount;
         const DataVector& candidate = dataset.getVector(idx);
-        if (candidate == query) continue;
         double dist = query.distanceTo(candidate);
+        if (dist == 0.0) continue;   // the point itself (all components equal)
         offerCandidate(best, k, dist, idx);
     }
 }
@@ -81,6 +81,27 @@ void KDTreeIndex::BuildIndex() {
     root = buildTree(std::move(allIndices), 0);
 }
 
+int KDTreeIndex::highestVarianceAxis(const std::vector<int>& indices) {
+    int dim = GetDatasetDimension();
+    std::vector<double> sum(dim, 0.0), sumSq(dim, 0.0);
+    for (int idx : indices) {
+        const std::vector<double>& v = dataset.getVector(idx).getValues();
+        for (int d = 0; d < dim; ++d) {
+            sum[d] += v[d];
+            sumSq[d] += v[d] * v[d];
+        }
+    }
+    int bestAxis = 0;
+    double bestVar = -1.0;
+    double n = static_cast<double>(indices.size());
+    for (int d = 0; d < dim; ++d) {
+        double mean = sum[d] / n;
+        double var = sumSq[d] / n - mean * mean;   // E[x^2] - (E[x])^2
+        if (var > bestVar) { bestVar = var; bestAxis = d; }
+    }
+    return bestAxis;
+}
+
 TreeNode* KDTreeIndex::buildTree(std::vector<int> indices, int depth) {
     TreeNode* node = new TreeNode();
 
@@ -90,7 +111,12 @@ TreeNode* KDTreeIndex::buildTree(std::vector<int> indices, int depth) {
         return node;
     }
 
-    int axis = depth % GetDatasetDimension();
+    (void)depth;
+    // Split on the dimension where these points are most spread out
+    // (highest variance). Cycling through dimensions in order (depth % d)
+    // fails on images: the first dimensions are border pixels that are 0 in
+    // almost every image, so the "split" separates almost nothing.
+    int axis = highestVarianceAxis(indices);
 
     std::sort(indices.begin(), indices.end(), [axis](int a, int b) {
         return TreeIndex::GetDataset().getVector(a).getValues()[axis]
@@ -118,6 +144,7 @@ TreeNode* KDTreeIndex::buildTree(std::vector<int> indices, int depth) {
 
     node->isLeaf = false;
     node->splitValue = medianValue;
+    node->splitAxis = axis;
     node->left  = buildTree(std::move(leftIdx), depth + 1);
     node->right = buildTree(std::move(rightIdx), depth + 1);
     return node;
@@ -157,7 +184,7 @@ bool KDTreeIndex::searchRecursive(TreeNode* node, const DataVector& query, int d
         return false;
     }
 
-    int axis = depth % GetDatasetDimension();
+    int axis = node->splitAxis;          // chosen when the tree was built
     double queryVal = query.getValues()[axis];
 
     TreeNode* nearChild = (queryVal <= node->splitValue) ? node->left : node->right;

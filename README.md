@@ -1,8 +1,8 @@
 # Vector KNN Search Library
 
-A C++17 library implementing exact and approximate k-nearest-neighbor
-search over high-dimensional vectors: brute-force linear scan, an
-axis-aligned KD-tree, and a random-projection RP-tree (Dasgupta &
+A C++17 library implementing exact k-nearest-neighbor search over
+high-dimensional vectors: brute-force linear scan, an axis-aligned
+KD-tree, and a random-projection RP-tree (Dasgupta &
 Freund, *"Random Projection Trees and Low Dimensional Manifolds,"*
 STOC 2008). Validated end-to-end on the real Fashion-MNIST dataset
 (60,000 training vectors, 784 dimensions).
@@ -73,32 +73,59 @@ this — they run entirely on small hand-built datasets. Only
 ## Results
 
 Benchmarked on real Fashion-MNIST: 60,000 training vectors, 784
-dimensions, 30 sampled test queries, k ∈ {1, 5, 10, 20, 50}.
+dimensions, 30 sampled test queries, k ∈ {1, 5, 10, 20, 50}, built
+with `-O2`.
 
 | Metric | Brute-force | KD-tree | RP-tree |
 |---|---|---|---|
 | Recall@k (all k) | 1.0 | 1.0 | 1.0 |
 | % of dataset visited per query | 100% | 100% | 100% |
-| Mean query latency (k=10) | ~481 ms | ~492 ms | ~489 ms |
-| Build time | — | 548 ms | 12,381 ms |
-| Tree depth | — | 28 | 13 |
+| Mean query latency (k=10) | ~42 ms | ~52 ms | ~52 ms |
+| Build time | — | 780 ms | 1,485 ms |
+| Tree depth | — | 12 | 13 |
 
-**Key finding:** both trees are exactly correct (recall = 1.0 at
-every k) but provide zero pruning benefit at 784 dimensions — every
-query distance-compares the entire dataset, the same as brute-force.
-This happens because the backtracking bound compares a *single-axis
-or single-direction* gap against an *aggregate 784-dimensional*
-distance; in high dimensions that gap is almost never large enough
-to prove a subtree is safe to skip. This is a direct, measured
-instance of the curse of dimensionality, not a bug — it's the same
-reason production ANN systems (FAISS, HNSW) use approximate methods
-instead of exact backtracking trees at this scale.
+**Key finding:** both trees return exactly the brute-force neighbours
+(recall = 1.0 at every k), but at 784 dimensions they prune nothing:
+every query still computes a distance to every point, and the tree
+traversal makes them slower than a plain linear scan. A subtree can
+only be skipped when the gap between the query and one splitting
+boundary exceeds the distance to the current k-th neighbour; in 784
+dimensions that one-coordinate gap is almost never large enough. This
+is the curse of dimensionality, and it is why production systems
+(FAISS, HNSW) use approximate search at this scale. In 2 dimensions the
+same KD-tree visits 5 of 200 points (see `tests/test_kdtree.cpp`).
 
-A secondary finding: RP-tree's depth (13) is roughly half the
-KD-tree's (28) on the same data — likely because Fashion-MNIST has
-large near-constant background regions, so KD-tree's single-axis
-splits occasionally hit a near-degenerate pixel column, while
-RP-tree's random linear combination of all 784 pixels rarely does.
+## Fixes and what they changed
+
+An earlier version of this benchmark reported ~481 ms per brute-force
+query and a KD-tree of depth 28. Investigating that exposed three
+problems:
+
+1. **The KD-tree split on the wrong dimensions.** It cycled through
+   dimensions in order (`depth % 784`), so the first 28 levels split on
+   the top row of pixels, which is blank in almost every image (pixel 1
+   is non-zero in 13 of 60,000 training images). Those splits separated
+   almost nothing, so the tree was lopsided and the "no pruning" result
+   was not a fair test. The tree now splits on the dimension with the
+   highest variance among the points at each node: depth dropped from
+   28 to 12, a regression test checks pruning on data with a constant
+   dimension, and the 100%-visited result now holds for a properly
+   balanced tree.
+2. **No compiler optimisation.** The Makefile had no `-O2`.
+3. **An allocation per distance.** `distanceTo()` built a temporary
+   vector (`(*this - other).norm()`) for each of the 60,000 distances
+   per query; it now accumulates the squared differences directly. The
+   "skip the point itself" check reuses that distance (distance 0 means
+   every component is equal) instead of a second full comparison.
+
+Compared with the earlier version's reported numbers (~481 ms per
+brute-force query, 12,381 ms RP-tree build), these made brute-force
+queries about **11x faster (~42 ms)** and RP-tree construction about
+**8x faster (~1.5 s)**.
+
+Note: a dataset point identical to the query is excluded from its own
+results by design (it would otherwise always be its own nearest
+neighbour), so exact duplicates of a query are excluded too.
 
 Full plots: `results/latency_vs_k.png`, `results/recall_vs_k.png`,
 `results/visited_fraction_vs_k.png`, `results/build_time.png`.
