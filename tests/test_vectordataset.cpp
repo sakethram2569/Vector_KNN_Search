@@ -80,6 +80,21 @@ int main() {
     std::cout << "[PASS] skipFirstColumn drops label column correctly\n";
     std::remove("tests/tmp_test_labeled.csv");
 
+    // --- a header line (like Fashion-MNIST's "label,pixel1,...") is skipped ---
+    {
+        std::ofstream out("tests/tmp_test_header.csv");
+        out << "label,pixel1,pixel2,pixel3\n";
+        out << "9,1.0,2.0,3.0\n";
+        out << "0,4.0,5.0,6.0\n";
+        out.close();
+    }
+    VectorDataset dsHeader;
+    int rowsHeader = dsHeader.readDataset("tests/tmp_test_header.csv", 1.0, true);
+    assert(rowsHeader == 2);
+    assert(approxEqual(dsHeader.getVector(0).getValues()[0], 1.0));
+    std::cout << "[PASS] header line is skipped without a warning\n";
+    std::remove("tests/tmp_test_header.csv");
+
     // cleanup
     std::remove("tests/tmp_test_data.csv");
     std::remove("tests/tmp_test_bad.csv");

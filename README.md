@@ -11,6 +11,13 @@ No external libraries — standard library only (`vector`, `fstream`,
 `sstream`, `cmath`, `algorithm`, `chrono`, `random`). Built with a
 Makefile, no CMake.
 
+![A Fashion-MNIST query and its five nearest training images](results/neighbours.png)
+
+**Design report:** [docs/KNN_Search_Design_Report.pdf](docs/KNN_Search_Design_Report.pdf)
+covers the class design, the three search methods, exact backtracking
+search, complexity, the benchmark setup and results, why the trees prune
+nothing at 784 dimensions, and the fixes described below.
+
 ## Project structure
 
 ```
@@ -19,7 +26,8 @@ Vector_KNN_Search/
 ├── src/               # corresponding .cpp implementations
 ├── tests/             # standalone unit tests, one executable per component
 ├── apps/               # fashion_mnist_demo.cpp, benchmark.cpp
-├── tools/              # plot_benchmark.py (result plots via matplotlib/pandas)
+├── tools/              # plot_benchmark.py (result plots), show_neighbours.py (query + neighbours image)
+├── docs/               # design report (PDF + LaTeX source), terminal screenshots
 ├── data/               # Fashion-MNIST CSVs — gitignored, see "Dataset" below
 ├── results/            # benchmark_results.csv, build_stats.csv, generated plots
 ├── Makefile
@@ -37,8 +45,9 @@ Vector_KNN_Search/
   ground truth every other method is validated against.
 - **`TreeIndex`** — abstract singleton base holding the shared dataset
   and leaf-level linear-scan logic, extended by:
-  - **`KDTreeIndex`** — recursive median split on one coordinate axis
-    at a time, cycling axes with tree depth.
+  - **`KDTreeIndex`** — recursive median split on one coordinate at a
+    time, choosing the coordinate with the highest variance among the
+    node's points (see "Fixes" below for why not a fixed cycle).
   - **`RPTreeIndex`** — recursive median split on a random unit-vector
     projection, perturbed by `delta = 0.06 × diameter / √D × uniform(-1,1)`
     per Dasgupta & Freund's Rule 2. Diameter is estimated via the
@@ -59,6 +68,7 @@ mingw32-make test           # build + run all unit tests
 mingw32-make run-demo       # brute-force KNN demo on real Fashion-MNIST data
 mingw32-make run-benchmark  # brute-force vs KD-tree vs RP-tree benchmark (~2-4 min)
 python tools/plot_benchmark.py   # generate plots from results/*.csv
+python tools/show_neighbours.py 0 18094 53939 18352 52468 15081   # query + neighbours image (indices from run-demo)
 ```
 
 ## Dataset
@@ -122,6 +132,11 @@ Compared with the earlier version's reported numbers (~481 ms per
 brute-force query, 12,381 ms RP-tree build), these made brute-force
 queries about **11x faster (~42 ms)** and RP-tree construction about
 **8x faster (~1.5 s)**.
+
+**Loader messages.** The CSV loader used to report Fashion-MNIST's header
+line as `bad value 'pixel1' on row 0`, and counted "rows" as rows loaded
+so far rather than lines in the file. It now skips a non-numeric first
+line silently (with a test) and names the real line number in warnings.
 
 Note: a dataset point identical to the query is excluded from its own
 results by design (it would otherwise always be its own nearest

@@ -61,9 +61,14 @@ int VectorDataset::readDataset(const std::string& filename, double normalize, bo
     std::string line;
     int rowsRead = 0;
     int expectedDim = -1;
+    int lineNumber = 0;        // 1-based line in the file, for messages
+    bool firstLine = true;     // a non-numeric first line is a header
 
     while (std::getline(file, line)) {
+        ++lineNumber;
         if (line.empty()) continue;
+        bool isFirstLine = firstLine;
+        firstLine = false;
 
         std::stringstream ss(line);
         std::string cell;
@@ -81,8 +86,10 @@ int VectorDataset::readDataset(const std::string& filename, double normalize, bo
             try {
                 values.push_back(std::stod(cell) / normalize);
             } catch (const std::exception&) {
-                std::cerr << "VectorDataset::readDataset : bad value '" << cell
-                          << "' on row " << rowsRead << ", skipping row\n";
+                // A header such as "label,pixel1,..." is expected, not an error.
+                if (!isFirstLine)
+                    std::cerr << "VectorDataset::readDataset : bad value '" << cell
+                              << "' on line " << lineNumber << ", skipping row\n";
                 rowOk = false;
                 break;
             }
@@ -93,7 +100,7 @@ int VectorDataset::readDataset(const std::string& filename, double normalize, bo
         if (expectedDim == -1) {
             expectedDim = static_cast<int>(values.size());
         } else if (static_cast<int>(values.size()) != expectedDim) {
-            std::cerr << "VectorDataset::readDataset : row " << rowsRead
+            std::cerr << "VectorDataset::readDataset : line " << lineNumber
                        << " has " << values.size() << " columns, expected "
                        << expectedDim << ", skipping row\n";
             continue;

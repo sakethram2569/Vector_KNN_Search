@@ -1,0 +1,281 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.3cm]{geometry}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{array}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{listings}
+\usepackage{tikz}
+\usetikzlibrary{positioning,arrows.meta}
+\usepackage{caption}
+\usepackage{float}
+\usepackage[hidelinks]{hyperref}
+\definecolor{codebg}{RGB}{246,247,249}
+\definecolor{accent}{RGB}{52,92,200}
+\lstset{basicstyle=\ttfamily\small, backgroundcolor=\color{codebg}, frame=single, rulecolor=\color{black!15},
+  breaklines=true, columns=fullflexible, keywordstyle=\color{accent}\bfseries, commentstyle=\color{black!55}\itshape,
+  showstringspaces=false, numbers=left, numberstyle=\tiny\color{black!45}}
+\tikzset{box/.style={draw=black!60, rounded corners=3pt, fill=white, align=center, font=\small, minimum height=1.0cm, text width=3.0cm},
+  arr/.style={-{Stealth[length=2.2mm]}, thick, black!70}}
+\newcolumntype{L}{>{\raggedright\arraybackslash}X}
+
+\begin{document}
+\begin{titlepage}
+\centering
+\vspace*{3cm}
+{\Huge\bfseries Vector k-NN Search Library\par}
+\vspace{0.4cm}
+{\Large Brute Force, KD-Trees and Random-Projection Trees in C++17\par}
+\vspace{0.8cm}
+{\large Design, Benchmark and Analysis Report\par}
+\vspace{2.5cm}
+{\large Devanaboyina Saketh Ram\par}
+\vspace{0.2cm}
+Dual Degree (B.Tech + M.Tech), Electrical Engineering\\
+Indian Institute of Technology Kharagpur\par
+\vspace{1.5cm}
+\url{https://github.com/sakethram2569/Vector_KNN_Search}\par
+\vfill
+{\large December 2026\par}
+\end{titlepage}
+
+\tableofcontents
+\newpage
+
+\section{Introduction}
+
+\subsection{Overview}
+This library finds the $k$ nearest neighbours of a query vector among a set of high-dimensional
+vectors, with three interchangeable methods: an exact linear scan, a KD-tree and a random-projection
+tree (RP-tree). It is evaluated on Fashion-MNIST, where each $28\times28$ clothing image is a
+784-dimensional vector, and the evaluation asks one concrete question: do space-partitioning trees
+actually speed up exact search at this dimensionality?
+
+\subsection{Problem Statement}
+Nearest-neighbour search underlies recommendation, image retrieval, classification and the retrieval
+step of retrieval-augmented language-model systems. A linear scan costs $O(n\cdot d)$ per query,
+which grows with both the number of vectors and their dimension. Trees promise to skip most of the
+data, but their pruning depends on geometry that changes in high dimensions.
+
+\subsection{Summary of Findings}
+\begin{itemize}
+  \item All three methods return identical neighbours (recall 1.0 at every $k$).
+  \item At 784 dimensions neither tree prunes anything: every query still measures every point, and
+        tree traversal makes both trees about 25\% slower than the linear scan.
+  \item The first benchmark was distorted by a construction flaw in the KD-tree and by missing
+        compiler optimisation; fixing them made the scan about 11$\times$ faster and made the
+        ``no pruning'' result a fair one.
+\end{itemize}
+
+\section{Design}
+
+\begin{figure}[H]
+\centering
+\begin{tikzpicture}[node distance=0.8cm and 0.9cm]
+  \node[box] (dv) {\texttt{DataVector}\\$+,-,\cdot$, norm, distance};
+  \node[box, right=of dv] (ds) {\texttt{VectorDataset}\\CSV loading};
+  \node[box, right=of ds] (bf) {\texttt{BruteForceKNN}\\exact scan};
+  \node[box, below=1.1cm of ds] (ti) {\texttt{TreeIndex}\\shared dataset, heap, leaf scan};
+  \node[box, below left=1.0cm and 0.2cm of ti] (kd) {\texttt{KDTreeIndex}\\axis splits};
+  \node[box, below right=1.0cm and 0.2cm of ti] (rp) {\texttt{RPTreeIndex}\\random directions};
+  \draw[arr] (ds) -- (dv);
+  \draw[arr] (bf) -- (ds);
+  \draw[arr] (ti) -- (ds);
+  \draw[arr] (kd) -- (ti);
+  \draw[arr] (rp) -- (ti);
+\end{tikzpicture}
+\caption{Class structure. Both trees inherit the shared dataset and candidate handling from \texttt{TreeIndex}.}
+\end{figure}
+
+\begin{table}[H]
+\centering
+\caption{Components}
+\begin{tabularx}{\textwidth}{@{}lL@{}}
+\toprule
+Class & Responsibility \\
+\midrule
+\texttt{DataVector} & dense vector with addition, subtraction, dot product, norm and an allocation-free \texttt{distanceTo()} \\
+\texttt{VectorDataset} & CSV loader with optional normalisation and label-column removal; skips a header line silently and malformed rows with a warning naming the line \\
+\texttt{BruteForceKNN} & exact linear scan; the ground truth for every other method \\
+\texttt{TreeIndex} & abstract singleton base: the shared dataset, leaf capacity, the bounded max-heap of candidates and the linear scan inside a leaf \\
+\texttt{KDTreeIndex} & median split on one coordinate per node (the coordinate with the highest variance) \\
+\texttt{RPTreeIndex} & median split along a random unit direction, perturbed as in Dasgupta and Freund's RP-tree \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Indexes are singletons because they share one dataset: \texttt{TreeIndex::AssignDataset()} sets it,
+\texttt{BuildIndex()} builds the tree, and \texttt{AddData()} / \texttt{RemoveData()} rebuild it.
+
+\section{Algorithms}
+
+\subsection{Brute Force}
+The scan computes the distance from the query to every vector and keeps the $k$ best in a max-heap
+of size $k$, whose top is the current $k$-th best. A candidate replaces the top only if it is closer,
+so selection costs $O(n\log k)$ on top of the $O(n\cdot d)$ distance work. A point identical to the
+query (distance 0) is excluded, so a dataset member is not returned as its own neighbour.
+
+\subsection{KD-Tree}
+Each internal node splits its points at the median of one coordinate; leaves hold at most 50 points.
+The splitting coordinate is the one with the highest variance among the node's points:
+\[
+\text{axis} = \arg\max_{j}\; \Big(\tfrac{1}{n}\textstyle\sum_i x_{ij}^2 - \big(\tfrac{1}{n}\sum_i x_{ij}\big)^2\Big),
+\]
+computed in one pass over the points. The node stores both the axis and the split value, and search
+reads them back.
+
+\subsection{RP-Tree}
+Each internal node draws a random unit vector $u$, projects its points onto it, and splits at the
+median projection shifted by a small random amount,
+$\delta = 0.06 \cdot \text{diameter}/\sqrt{D} \cdot U(-1,1)$, following Dasgupta and Freund's rule.
+The diameter is estimated with the farthest-point 2-approximation (two linear passes) because the exact
+$O(n^2)$ computation is too slow at the root of a 60,000-point tree.
+
+\subsection{Exact Backtracking Search}
+Both trees search the side of each split containing the query first, then decide whether the other
+side could still hold a closer point:
+
+\noindent\begin{minipage}{\linewidth}
+\begin{lstlisting}[language=C++]
+searchRecursive(nearChild, query, depth + 1, k, best);
+double distToBoundary = std::fabs(queryVal - node->splitValue);  // RP: |u . q - threshold|
+bool needFarSide = best.size() < k || distToBoundary < best.front().first;
+if (needFarSide) searchRecursive(farChild, query, depth + 1, k, best);
+\end{lstlisting}
+\end{minipage}
+The distance from the query to the splitting hyperplane is a lower bound on the distance to anything
+beyond it, so skipping a side never loses a true neighbour: both trees are exact, not approximate.
+
+\subsection{Complexity}
+\begin{table}[H]
+\centering
+\caption{Costs ($n$ points, $d$ dimensions, leaf capacity $c$)}
+\begin{tabular}{@{}lll@{}}
+\toprule
+Operation & Brute force & Trees \\
+\midrule
+Build & -- & $O(n\, d \log(n/c))$ plus sorting at each level \\
+Query, best case & $O(n\, d)$ & $O(d \log n + c\, d)$ when pruning works \\
+Query, worst case & $O(n\, d)$ & $O(n\, d)$ plus traversal overhead \\
+Memory & the data & the data plus $O(n/c)$ nodes (RP: one $d$-vector per node) \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Experimental Setup}
+\begin{itemize}
+  \item \textbf{Data:} Fashion-MNIST, 60,000 training and 10,000 test images, 784 dimensions, pixel
+        values divided by 255.
+  \item \textbf{Queries:} 30 test images (every 333rd), each searched at $k \in \{1, 5, 10, 20, 50\}$.
+  \item \textbf{Metrics:} latency per query, recall@$k$ against brute force, and the number of points
+        whose distance was computed (``visited''), recorded by instrumentation in the search code.
+  \item \textbf{Build:} \texttt{g++ -std=c++17 -O2}; leaf capacity 50; numbers measured on the author's laptop.
+\end{itemize}
+
+\begin{figure}[H]
+\centering
+\includegraphics[width=\textwidth]{../../results/neighbours.png}
+\caption{A real query and its five nearest training images, found by brute force on raw pixels. Four share its class; the fifth is a Shirt, the visually closest other class.}
+\end{figure}
+
+\section{Results}
+
+\begin{table}[H]
+\centering
+\caption{Fashion-MNIST results (k = 10 for latency)}
+\begin{tabular}{@{}llll@{}}
+\toprule
+Metric & Brute force & KD-tree & RP-tree \\
+\midrule
+Recall@$k$ (all $k$) & 1.0 & 1.0 & 1.0 \\
+Points visited per query & 100\% & 100\% & 100\% \\
+Mean query latency & 41.9 ms & 51.8 ms & 51.8 ms \\
+Build time & -- & 780 ms & 1,485 ms \\
+Tree depth & -- & 12 & 13 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{figure}[H]
+\centering
+\begin{minipage}{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{../../results/latency_vs_k.png}
+\end{minipage}\hfill
+\begin{minipage}{0.49\textwidth}\centering
+\includegraphics[width=\linewidth]{../../results/visited_fraction_vs_k.png}
+\end{minipage}
+\caption{Query latency (left) and fraction of the dataset visited (right) across $k$.}
+\end{figure}
+
+\subsection{Why the Trees Prune Nothing}
+A subtree is skipped only when the query's distance to one splitting boundary exceeds the distance to
+the current $k$-th neighbour. That boundary distance is a gap along \emph{one} direction, while the
+neighbour distance accumulates over all 784 coordinates. For the query shown in Section~4 the nearest
+training image is 3.96 away (pixel values scaled to $[0,1]$), while the gap to a median split along a
+single pixel is a small fraction of that, so the condition almost never holds, at any level of the tree, for
+either tree. This is the curse of dimensionality: in high dimensions, distances concentrate and
+single-direction bounds become uninformative. With nothing pruned, the trees do the same 60,000
+distance computations as the scan, plus traversal and less cache-friendly memory access, which is
+why they are slower. The same KD-tree visits only 5 of 200 points on low-dimensional data
+(Section~\ref{sec:tests}), so the result is a property of the data, not of the implementation.
+
+\section{Investigation and Fixes}
+The first version of the benchmark reported about 481 ms per brute-force query, a KD-tree of depth 28,
+and an RP-tree build of 12.4 s. Three problems explained those numbers.
+
+\begin{table}[H]
+\centering
+\caption{Problems found and their effect}
+\begin{tabularx}{\textwidth}{@{}LLL@{}}
+\toprule
+Problem & Evidence & Fix and effect \\
+\midrule
+KD-tree split on coordinates in a fixed order (\texttt{depth \% 784}) & the first 28 splits used the top row of pixels; pixel 1 is non-zero in 13 of 60,000 images, so splits separated almost nothing (depth 28 instead of about 11) & split on the highest-variance coordinate: depth 12, balanced, and a regression test \\
+No compiler optimisation & no \texttt{-O2} in the Makefile & added \texttt{-O2} \\
+A heap allocation per distance & \texttt{(*this - other).norm()} built a temporary vector 60,000 times per query & accumulate squared differences directly; reuse the distance for the self-match check \\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+Together these made brute-force queries about \textbf{11$\times$ faster} (481 ms $\rightarrow$ 42 ms)
+and RP-tree construction about \textbf{8$\times$ faster} (12.4 s $\rightarrow$ 1.5 s). The original
+README had already concluded ``curse of dimensionality''; the fixes show that conclusion holds for a
+properly built tree, which the broken tree could not demonstrate.
+
+\section{Testing}
+\label{sec:tests}
+\begin{figure}[H]
+\centering
+\includegraphics[width=0.72\textwidth]{../screenshots/02-tree-tests.png}
+\caption{Tree tests, including the low-dimensional pruning regression test.}
+\end{figure}
+Five test programs (33 checks, \texttt{make test}) cover vector arithmetic and dimension errors, CSV
+loading (normalisation, label column, header line, malformed rows, missing files), brute-force
+correctness and ordering, and for each tree: multi-level construction, agreement with brute force,
+self-exclusion, rebuilding after \texttt{AddData}/\texttt{RemoveData}, and invalid $k$. The KD-tree
+regression test builds 200 points whose first coordinate is constant and requires a search to visit
+fewer than 20 of them; the old fixed-order tree visits all 200 and fails.
+
+\section{Limitations and Future Scope}
+\subsection{Limitations}
+\begin{itemize}
+  \item Exact trees give no speed-up at this dimensionality; the library has no approximate mode yet.
+  \item Vectors are stored as separate \texttt{std::vector<double>} objects, so a scan jumps around
+        memory instead of streaming through one contiguous array.
+  \item Exact duplicates of a query are excluded along with the query itself.
+  \item Indexes are singletons, so only one KD-tree and one RP-tree can exist at a time.
+\end{itemize}
+\subsection{Future Scope}
+\begin{itemize}
+  \item Approximate search: visit only the nearest few leaves, or use a forest of RP-trees, and report
+        the trade-off between recall and speed.
+  \item Graph-based search (HNSW), the approach used in production vector databases.
+  \item A contiguous \texttt{float} matrix with SIMD distance computation for the scan.
+  \item Dimensionality reduction (PCA) before indexing, measuring how pruning recovers as $d$ falls.
+\end{itemize}
+\end{document}
